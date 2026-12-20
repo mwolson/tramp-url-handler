@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""Open tramp:// URLs in Emacs (Client) over TRAMP.
+
+URL format:
+    tramp://<method>/[user@]<host>/<absolute-path>[?kind=dir|file&line=N&col=N]
+
+Supported methods: sshx, ssh, scp, scpx.
+Directories open in `magit-status` when inside a Git repository (falling back to
+`dired`); files open with `find-file` and jump to optional line/column positions.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+ALLOWED_METHODS = frozenset({"sshx", "ssh", "scp", "scpx"})
+CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+UNSAFE_AUTHORITY_RE = re.compile(r"[:|\s/]")
+TRAILING_POSITION_RE = re.compile(r"^(.*?):(\d+)(?::(\d+))?$")
+
+
+@dataclass(frozen=True)
+class TrampTarget:
+    method: str
+    username: str | None
+    host: str
+    path: str
+    kind: str | None = None
+    line: int | None = None
+    column: int | None = None
+
+    @property
+    def tramp_path(self) -> str:
+        authority = f"{self.username}@{self.host}" if self.username else self.host
+        return f"/{self.method}:{authority}:{self.path}"
+
+
+def read_ssh_config_aliases(ssh_config_path: Path | None = None) -> set[str]:
+    config_path = ssh_config_path or (Path.home() / ".ssh" / "config")
+    aliases: set[str] = set()
+    try:
+        text = config_path.read_text(encoding="utf-8")
+    except OSError:
+        return aliases
+
+    for raw_line in text.splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        if len(parts) < 2 or parts[0].lower() != "host":
+            continue
+        for token in parts[1:]:
+            if any(ch in token for ch in "*?!"):
+                continue
+            aliases.add(token)
+    return aliases
+
+
+def resolve_host_alias(host: str, aliases: set[str]) -> str:
+    if host.endswith(".local"):
+        short = host[: -len(".local")]
+        if short and short in aliases:
+            return short
+    return host
+
+
+def _parse_positive_int(raw: str | None, name: str) -> int | None:
+    if raw is None or raw == "":
+        return None
+    if not raw.isdigit() or int(raw) < 1:
+        raise ValueError(f"Invalid {name}: {raw!r}")
+    return int(raw)
+
+
+def parse_tramp_url(
+    raw_url: str,
+    *,
+    ssh_aliases: set[str] | None = None,
+    method_override: str | None = None,
+) -> TrampTarget:
+    if not raw_url or CONTROL_CHAR_RE.search(raw_url):
+        raise ValueError("TRAMP URL must be non-empty and contain no control characters")
+
+    parsed = urlparse(raw_url)
+    if parsed.scheme != "tramp":
+        raise ValueError(f"Unsupported URL scheme: {parsed.scheme!r}")
+    if parsed.username is not None or parsed.password is not None or parsed.port is not None:
+        raise ValueError("Credentials and ports are not allowed in the URL authority")
+
+    method = (method_override or parsed.hostname or "").lower()
+    if method not in ALLOWED_METHODS:
+        raise ValueError(f"Unsupported TRAMP method: {method!r}")
+
+    # Path shape: /[user@]host/absolute/path
+    raw_path = parsed.path
+    if not raw_path.startswith("/") or len(raw_path) < 2:
+        raise ValueError("TRAMP URL must include /[user@]host/<path>")
+
+    trimmed = raw_path[1:]
+    slash_index = trimmed.find("/")
+    if slash_index <= 0:
+        raise ValueError("TRAMP URL must include both host and absolute path")
+
+    raw_authority = trimmed[:slash_index]
+    raw_remote_path = trimmed[slash_index:]
+
+    if "@" in raw_authority:
+        raw_user, raw_host = raw_authority.split("@", 1)
+        username: str | None = unquote(raw_user)
+        host = unquote(raw_host)
+        if not username or UNSAFE_AUTHORITY_RE.search(username) or CONTROL_CHAR_RE.search(username):
+            raise ValueError(f"Invalid TRAMP username: {username!r}")
+    else:
+        username = None
+        host = unquote(raw_authority)
+
+    if not host or "@" in host or UNSAFE_AUTHORITY_RE.search(host) or CONTROL_CHAR_RE.search(host):
+        raise ValueError(f"Invalid TRAMP host: {host!r}")
+
+    if ssh_aliases:
+        host = resolve_host_alias(host, ssh_aliases)
+
+    remote_path = unquote(raw_remote_path)
+    if not remote_path.startswith("/") or CONTROL_CHAR_RE.search(remote_path):
+        raise ValueError(f"Invalid TRAMP remote path: {remote_path!r}")
+
+    query = parse_qs(parsed.query, keep_blank_values=False)
+    kind = query.get("kind", [None])[0]
+    if kind is not None and kind not in {"dir", "file"}:
+        raise ValueError(f"Invalid kind parameter: {kind!r}")
+
+    line = _parse_positive_int(query.get("line", [None])[0], "line")
+    column = _parse_positive_int(query.get("col", [None])[0], "col")
+
+    if kind == "file" and line is None:
+        match = TRAILING_POSITION_RE.match(remote_path)
+        if match and match.group(1):
+            remote_path = match.group(1)
+            line = int(match.group(2))
+            column = int(match.group(3)) if match.group(3) else None
+
+    return TrampTarget(
+        method=method,
+        username=username,
+        host=host,
+        path=remote_path,
+        kind=kind,
+        line=line,
+        column=column,
+    )
+
+
+def escape_elisp_string(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def build_elisp(target: TrampTarget) -> str:
+    tramp_literal = escape_elisp_string(target.tramp_path)
+    focus = "(select-frame-set-input-focus (selected-frame))"
+    if target.kind == "file":
+        steps = [focus, f"(find-file {tramp_literal})"]
+        if target.line is not None:
+            steps.append("(goto-char (point-min))")
+            steps.append(f"(forward-line {target.line - 1})")
+            if target.column is not None:
+                steps.append(f"(move-to-column {target.column - 1})")
+        return f"(progn {' '.join(steps)})"
+
+    return (
+        f"(progn {focus} "
+        f"(let ((target {tramp_literal})) "
+        "(cond "
+        "((not (file-directory-p target)) (find-file target)) "
+        "((and (require 'magit nil t) (magit-toplevel target)) (magit-status target)) "
+        "(t (dired target)))))"
+    )
+
+
+def find_emacsclient() -> str:
+    override = os.environ.get("TRAMP_OPEN_EMACSCLIENT")
+    if override:
+        return override
+    for candidate in (
+        shutil.which("emacsclient"),
+        "/opt/homebrew/bin/emacsclient",
+        "/usr/local/bin/emacsclient",
+        "/usr/bin/emacsclient",
+    ):
+        if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    raise FileNotFoundError("Could not find emacsclient on PATH or standard locations")
+
+
+def build_emacsclient_command(target: TrampTarget, emacsclient: str) -> list[str]:
+    return [
+        emacsclient,
+        "--alternate-editor=",
+        "--reuse-frame",
+        "-n",
+        "--eval",
+        build_elisp(target),
+    ]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Open a tramp:// URL in Emacs (Client).")
+    parser.add_argument("url", help="tramp:// URL to open")
+    parser.add_argument(
+        "--print-tramp",
+        action="store_true",
+        help="Print the resolved Emacs TRAMP path and exit",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print the emacsclient command without executing it",
+    )
+    args = parser.parse_args(argv)
+
+    resolve_aliases = os.environ.get("TRAMP_OPEN_RESOLVE_SSH_ALIAS", "1") != "0"
+    aliases = read_ssh_config_aliases() if resolve_aliases else set()
+    method_override = os.environ.get("TRAMP_OPEN_METHOD") or None
+
+    try:
+        target = parse_tramp_url(
+            args.url,
+            ssh_aliases=aliases,
+            method_override=method_override,
+        )
+    except ValueError as exc:
+        print(f"tramp-open: {exc}", file=sys.stderr)
+        return 2
+
+    if args.print_tramp:
+        print(target.tramp_path)
+        return 0
+
+    try:
+        emacsclient = find_emacsclient()
+    except FileNotFoundError as exc:
+        print(f"tramp-open: {exc}", file=sys.stderr)
+        return 127
+
+    cmd = build_emacsclient_command(target, emacsclient)
+    if args.dry_run:
+        print(" ".join(cmd))
+        return 0
+
+    result = subprocess.run(cmd, check=False)
+    return result.returncode
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
