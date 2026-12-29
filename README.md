@@ -45,9 +45,24 @@ Install the bundled `tramp-url.el` package via `use-package :vc` (Emacs 29+):
 `tramp-url-dispatch` is autoloaded, so `:defer t` adds no startup overhead.
 When `tramp-url-dispatch` is defined in Emacs, `tramp-open` calls it with
 `(METHOD USER HOST PATH KIND LINE COLUMN)` instead of running the built-in
-fallback opener. You can also customize `tramp-url-open-function` to change how
-files and directories open, or set `TRAMP_OPEN_DISPATCH_FN` to call a different
-Elisp function name.
+fallback opener. Set `TRAMP_OPEN_DISPATCH_FN` to call a different Elisp
+function name.
+
+### Emacs options (`M-x customize-group RET tramp-url RET`)
+
+- `tramp-url-method-alist` (`defcustom`, default `nil`): alist of
+  `(MATCH . NEW-METHOD)` entries that rewrite incoming TRAMP methods before
+  opening. A hostname match takes precedence over a method match, so
+  `'(("ssh" . "rpc") ("esxi-lab" . "sshx"))` routes all `ssh` links through
+  `rpc` (`tramp-rpc`) while keeping `esxi-lab` on `sshx`.
+- `tramp-url-open-function` (`defcustom`, default `#'tramp-url-open-default`):
+  function called by `tramp-url-dispatch` with `(TRAMP-PATH KIND LINE COLUMN)`
+  after method rewriting. `tramp-url-open-default` opens files with `find-file`
+  (jumping to 1-based `LINE` and `COLUMN` when provided) and directories with
+  `magit-status-setup-buffer` when inside a Git repo or `dired` otherwise.
+
+Both options can be configured via `use-package`'s `:custom`, `setopt`, or
+`M-x customize-group`.
 
 ## Install
 
@@ -80,18 +95,18 @@ emacs -batch -L . -l test/test_tramp_url.el -f ert-run-tests-batch-and-exit
 Dry-run or inspect the resolved TRAMP path without launching Emacs:
 
 ```bash
-tramp-open --print-tramp 'tramp://sshx/mwolson@zbook26.local/home/mwolson/dotfiles?kind=dir'
-tramp-open --dry-run 'tramp://sshx/mwolson@zbook26/home/mwolson/dotfiles?kind=dir'
+tramp-open --print-tramp 'tramp://ssh/mwolson@zbook26.local/home/mwolson/dotfiles?kind=dir'
+tramp-open --dry-run 'tramp://ssh/mwolson@zbook26/home/mwolson/dotfiles?kind=dir'
 ```
 
 Open through the OS scheme handler:
 
 ```bash
 # Linux
-xdg-open 'tramp://sshx/mwolson@zbook26/home/mwolson/dotfiles?kind=dir'
+xdg-open 'tramp://ssh/mwolson@zbook26/home/mwolson/dotfiles?kind=dir'
 
 # macOS
-open 'tramp://sshx/mwolson@zbook26/home/mwolson/dotfiles?kind=dir'
+open 'tramp://ssh/mwolson@zbook26/home/mwolson/dotfiles?kind=dir'
 ```
 
 ## T3 Code integration
@@ -112,11 +127,11 @@ about the `emacsclient` editor and `tramp://` remote URL shape (see
          ? encodedHost
          : `${encodeURIComponent(input.username)}@${encodedHost}`;
      const query = input.isFile ? "?kind=file" : "?kind=dir";
-     return `${scheme}://sshx/${trampDestination}${encodedTrampPath}${query}`;
+     return `${scheme}://ssh/${trampDestination}${encodedTrampPath}${query}`;
    }
    ```
 
-2. Allow `tramp://sshx/[user@]host/path` in `isRemoteEditorUrl` in
+2. Allow `tramp://(ssh|sshx)/[user@]host/path` in `isRemoteEditorUrl` in
    `apps/desktop/src/electron/ElectronShell.ts`.
 
 With that change in place and `tramp-url-handler` installed on each viewing
