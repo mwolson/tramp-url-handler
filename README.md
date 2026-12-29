@@ -17,7 +17,7 @@ directories and files in GNU Emacs (Client) over TRAMP.
 tramp://<method>/[user@]<host>/<absolute-path>[?kind=dir|file&line=N&col=N]
 ```
 
-Allowed methods: `ssh`, `sshx`, `scp`, `scpx`. Passwords, ports, control
+Allowed methods: `rpc`, `ssh`, `sshx`, `scp`, `scpx`. Passwords, ports, control
 characters, and TRAMP multi-hop pipes (`|`) are rejected.
 
 Examples:

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-ALLOWED_METHODS = frozenset({"sshx", "ssh", "scp", "scpx"})
+ALLOWED_METHODS = frozenset({"rpc", "sshx", "ssh", "scp", "scpx"})
 CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
 ELISP_SYMBOL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]*$")
 UNSAFE_AUTHORITY_RE = re.compile(r"[:|\s/]")

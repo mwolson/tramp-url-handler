@@ -86,6 +86,13 @@ class TrampOpenTests(unittest.TestCase):
         self.assertEqual(target.line, 10)
         self.assertEqual(target.column, 3)
 
+    def test_accepts_rpc_method(self) -> None:
+        target = tramp_open.parse_tramp_url(
+            "tramp://rpc/mwolson@nanashi/home/mwolson/dotfiles?kind=dir"
+        )
+        self.assertEqual(target.method, "rpc")
+        self.assertEqual(target.tramp_path, "/rpc:mwolson@nanashi:/home/mwolson/dotfiles")
+
     def test_rejects_unsafe_urls(self) -> None:
         bad_urls = [
             "http://sshx/zbook26/tmp",
