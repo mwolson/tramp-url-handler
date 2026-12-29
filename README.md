@@ -17,15 +17,24 @@ directories and files in GNU Emacs (Client) over TRAMP.
 tramp://<method>/[user@]<host>/<absolute-path>[?kind=dir|file&line=N&col=N]
 ```
 
-Allowed methods: `sshx`, `ssh`, `scp`, `scpx`. Passwords, ports, control
+Allowed methods: `ssh`, `sshx`, `scp`, `scpx`. Passwords, ports, control
 characters, and TRAMP multi-hop pipes (`|`) are rejected.
 
 Examples:
 
 ```text
-tramp://sshx/mwolson@zbook26/home/mwolson/dotfiles?kind=dir
-tramp://sshx/mwolson@zbook26/home/mwolson/dotfiles/README.md?kind=file&line=12&col=1
+tramp://ssh/mwolson@zbook26/home/mwolson/dotfiles?kind=dir
+tramp://ssh/mwolson@zbook26/home/mwolson/dotfiles/README.md?kind=file&line=12&col=1
 ```
+
+## Emacs-side dispatch
+
+When `tramp-url-dispatch` or `my-tramp-url-dispatch` is defined in Emacs,
+`tramp-open` calls it with `(METHOD USER HOST PATH KIND LINE COLUMN)` instead of
+running the built-in fallback opener. This lets your Emacs config rewrite
+methods (for example mapping `"ssh"` to `"sshx"` globally or per host) or
+customize how files and directories open. Set `TRAMP_OPEN_DISPATCH_FN` to call
+a different Elisp function name.
 
 ## Install
 

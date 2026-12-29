@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 ALLOWED_METHODS = frozenset({"sshx", "ssh", "scp", "scpx"})
 CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+ELISP_SYMBOL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]*$")
 UNSAFE_AUTHORITY_RE = re.compile(r"[:|\s/]")
 TRAILING_POSITION_RE = re.compile(r"^(.*?):(\d+)(?::(\d+))?$")
 
@@ -164,7 +165,15 @@ def escape_elisp_string(value: str) -> str:
     return f'"{escaped}"'
 
 
-def build_elisp(target: TrampTarget) -> str:
+def _format_optional_string(value: str | None) -> str:
+    return "nil" if value is None else escape_elisp_string(value)
+
+
+def _format_optional_int(value: int | None) -> str:
+    return "nil" if value is None else str(value)
+
+
+def _build_default_elisp(target: TrampTarget) -> str:
     tramp_literal = escape_elisp_string(target.tramp_path)
     focus = "(select-frame-set-input-focus (selected-frame))"
     if target.kind == "file":
@@ -186,6 +195,36 @@ def build_elisp(target: TrampTarget) -> str:
     )
 
 
+def build_elisp(target: TrampTarget, *, dispatch_fn: str | None = None) -> str:
+    args = " ".join(
+        (
+            escape_elisp_string(target.method),
+            _format_optional_string(target.username),
+            escape_elisp_string(target.host),
+            escape_elisp_string(target.path),
+            _format_optional_string(target.kind),
+            _format_optional_int(target.line),
+            _format_optional_int(target.column),
+        )
+    )
+    if dispatch_fn is not None:
+        if not ELISP_SYMBOL_RE.match(dispatch_fn):
+            raise ValueError(f"Invalid dispatch function name: {dispatch_fn!r}")
+        return (
+            f"(if (fboundp '{dispatch_fn}) "
+            f"({dispatch_fn} {args}) "
+            f'(user-error "tramp-url-handler: `{dispatch_fn}\' is not defined in Emacs"))'
+        )
+
+    fallback = _build_default_elisp(target)
+    return (
+        "(cond "
+        f"((fboundp 'tramp-url-dispatch) (tramp-url-dispatch {args})) "
+        f"((fboundp 'my-tramp-url-dispatch) (my-tramp-url-dispatch {args})) "
+        f"(t {fallback}))"
+    )
+
+
 def find_emacsclient() -> str:
     override = os.environ.get("TRAMP_OPEN_EMACSCLIENT")
     if override:
@@ -201,14 +240,19 @@ def find_emacsclient() -> str:
     raise FileNotFoundError("Could not find emacsclient on PATH or standard locations")
 
 
-def build_emacsclient_command(target: TrampTarget, emacsclient: str) -> list[str]:
+def build_emacsclient_command(
+    target: TrampTarget,
+    emacsclient: str,
+    *,
+    dispatch_fn: str | None = None,
+) -> list[str]:
     return [
         emacsclient,
         "--alternate-editor=",
         "--reuse-frame",
         "-n",
         "--eval",
-        build_elisp(target),
+        build_elisp(target, dispatch_fn=dispatch_fn),
     ]
 
 
@@ -221,6 +265,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Print the resolved Emacs TRAMP path and exit",
     )
     parser.add_argument(
+        "--print-elisp",
+        action="store_true",
+        help="Print the generated Emacs Lisp dispatch form and exit",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Print the emacsclient command without executing it",
@@ -230,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
     resolve_aliases = os.environ.get("TRAMP_OPEN_RESOLVE_SSH_ALIAS", "1") != "0"
     aliases = read_ssh_config_aliases() if resolve_aliases else set()
     method_override = os.environ.get("TRAMP_OPEN_METHOD") or None
+    dispatch_fn = os.environ.get("TRAMP_OPEN_DISPATCH_FN") or None
 
     try:
         target = parse_tramp_url(
@@ -237,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
             ssh_aliases=aliases,
             method_override=method_override,
         )
+        elisp = build_elisp(target, dispatch_fn=dispatch_fn)
     except ValueError as exc:
         print(f"tramp-open: {exc}", file=sys.stderr)
         return 2
@@ -245,13 +296,17 @@ def main(argv: list[str] | None = None) -> int:
         print(target.tramp_path)
         return 0
 
+    if args.print_elisp:
+        print(elisp)
+        return 0
+
     try:
         emacsclient = find_emacsclient()
     except FileNotFoundError as exc:
         print(f"tramp-open: {exc}", file=sys.stderr)
         return 127
 
-    cmd = build_emacsclient_command(target, emacsclient)
+    cmd = build_emacsclient_command(target, emacsclient, dispatch_fn=dispatch_fn)
     if args.dry_run:
         print(" ".join(cmd))
         return 0

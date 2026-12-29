@@ -19,14 +19,34 @@ loader.exec_module(tramp_open)
 class TrampOpenTests(unittest.TestCase):
     def test_parses_directory_url_and_builds_magit_elisp(self) -> None:
         target = tramp_open.parse_tramp_url(
-            "tramp://sshx/mwolson@zbook26/home/mwolson/dotfiles?kind=dir"
+            "tramp://ssh/mwolson@zbook26/home/mwolson/dotfiles?kind=dir"
         )
-        self.assertEqual(target.tramp_path, "/sshx:mwolson@zbook26:/home/mwolson/dotfiles")
+        self.assertEqual(target.tramp_path, "/ssh:mwolson@zbook26:/home/mwolson/dotfiles")
         self.assertEqual(target.kind, "dir")
         elisp = tramp_open.build_elisp(target)
+        self.assertIn(
+            '(tramp-url-dispatch "ssh" "mwolson" "zbook26" "/home/mwolson/dotfiles" "dir" nil nil)',
+            elisp,
+        )
+        self.assertIn(
+            '(my-tramp-url-dispatch "ssh" "mwolson" "zbook26" "/home/mwolson/dotfiles" "dir" nil nil)',
+            elisp,
+        )
         self.assertIn("(magit-status target)", elisp)
         self.assertIn("(dired target)", elisp)
-        self.assertIn('"/sshx:mwolson@zbook26:/home/mwolson/dotfiles"', elisp)
+        self.assertIn('"/ssh:mwolson@zbook26:/home/mwolson/dotfiles"', elisp)
+
+    def test_explicit_dispatch_fn_and_validation(self) -> None:
+        target = tramp_open.parse_tramp_url(
+            "tramp://ssh/zbook26/home/mwolson/app.ts?kind=file&line=12&col=4"
+        )
+        elisp = tramp_open.build_elisp(target, dispatch_fn="custom-tramp-dispatch")
+        self.assertIn(
+            '(custom-tramp-dispatch "ssh" nil "zbook26" "/home/mwolson/app.ts" "file" 12 4)',
+            elisp,
+        )
+        with self.assertRaises(ValueError):
+            tramp_open.build_elisp(target, dispatch_fn="bad fn")
 
     def test_resolves_dot_local_to_ssh_config_alias(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
