@@ -28,10 +28,7 @@ class TrampOpenTests(unittest.TestCase):
             '(tramp-url-dispatch "ssh" "mwolson" "zbook26" "/home/mwolson/dotfiles" "dir" nil nil)',
             elisp,
         )
-        self.assertIn(
-            '(my-tramp-url-dispatch "ssh" "mwolson" "zbook26" "/home/mwolson/dotfiles" "dir" nil nil)',
-            elisp,
-        )
+        self.assertNotIn("my-tramp-url-dispatch", elisp)
         self.assertIn("(magit-status target)", elisp)
         self.assertIn("(dired target)", elisp)
         self.assertIn('"/ssh:mwolson@zbook26:/home/mwolson/dotfiles"', elisp)

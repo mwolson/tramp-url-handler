@@ -4,7 +4,7 @@
 URL format:
     tramp://<method>/[user@]<host>/<absolute-path>[?kind=dir|file&line=N&col=N]
 
-Supported methods: sshx, ssh, scp, scpx.
+Supported methods: rpc, ssh, sshx, scp, scpx.
 Directories open in `magit-status` when inside a Git repository (falling back to
 `dired`); files open with `find-file` and jump to optional line/column positions.
 """
@@ -218,10 +218,9 @@ def build_elisp(target: TrampTarget, *, dispatch_fn: str | None = None) -> str:
 
     fallback = _build_default_elisp(target)
     return (
-        "(cond "
-        f"((fboundp 'tramp-url-dispatch) (tramp-url-dispatch {args})) "
-        f"((fboundp 'my-tramp-url-dispatch) (my-tramp-url-dispatch {args})) "
-        f"(t {fallback}))"
+        "(if (fboundp 'tramp-url-dispatch) "
+        f"(tramp-url-dispatch {args}) "
+        f"{fallback})"
     )
 
 

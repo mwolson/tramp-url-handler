@@ -1,0 +1,56 @@
+;;; test_tramp_url.el --- ERT tests for tramp-url.el -*- lexical-binding: t; -*-
+
+(require 'ert)
+(require 'cl-lib)
+(require 'tramp-url)
+
+(ert-deftest tramp-url-test-resolve-method-precedence ()
+  (let ((tramp-url-method-alist '(("ssh" . "rpc")
+                                  ("esxi-lab" . "sshx"))))
+    (should (equal (tramp-url-resolve-method "ssh" "gamelin23") "rpc"))
+    (should (equal (tramp-url-resolve-method "ssh" "esxi-lab") "sshx"))
+    (should (equal (tramp-url-resolve-method "scp" "gamelin23") "scp"))))
+
+(ert-deftest tramp-url-test-dispatch-formats-target-with-and-without-user ()
+  (let (calls)
+    (cl-letf (((symbol-function 'select-frame-set-input-focus) #'ignore))
+      (let ((tramp-url-method-alist '(("ssh" . "rpc")))
+            (tramp-url-open-function
+             (lambda (target kind line col)
+               (push (list target kind line col) calls))))
+        (tramp-url-dispatch "ssh" "mwolson" "zbook26" "/home/mwolson/repo" "dir" nil nil)
+        (tramp-url-dispatch "ssh" nil "maxstudio26" "/Users/mwolson/app.ts" "file" 12 4)))
+    (should (equal (nreverse calls)
+                   '(("/rpc:mwolson@zbook26:/home/mwolson/repo" "dir" nil nil)
+                     ("/rpc:maxstudio26:/Users/mwolson/app.ts" "file" 12 4))))))
+
+(ert-deftest tramp-url-test-open-default-file-position ()
+  (with-temp-buffer
+    (insert "line one\nline two\nline three\n")
+    (let ((buf (current-buffer))
+          opened)
+      (cl-letf (((symbol-function 'find-file)
+                 (lambda (path)
+                   (setq opened path)
+                   (set-buffer buf))))
+        (tramp-url-open-default "/rpc:host:/tmp/demo.txt" "file" 2 5)
+        (should (equal opened "/rpc:host:/tmp/demo.txt"))
+        (should (equal (line-number-at-pos) 2))
+        (should (equal (current-column) 4))))))
+
+(ert-deftest tramp-url-test-open-default-dir-magit-and-dired ()
+  (let (magit-dir dired-dir)
+    (cl-letf (((symbol-function 'file-directory-p) (lambda (_) t))
+              ((symbol-function 'require) (lambda (f &rest _) (eq f 'magit)))
+              ((symbol-function 'magit-toplevel)
+               (lambda (dir) (string-suffix-p "/repo" dir)))
+              ((symbol-function 'magit-status-setup-buffer)
+               (lambda (dir) (setq magit-dir dir)))
+              ((symbol-function 'dired)
+               (lambda (dir) (setq dired-dir dir))))
+      (tramp-url-open-default "/rpc:host:/home/u/repo" "dir")
+      (tramp-url-open-default "/rpc:host:/home/u/plain" "dir"))
+    (should (equal magit-dir "/rpc:host:/home/u/repo"))
+    (should (equal dired-dir "/rpc:host:/home/u/plain"))))
+
+;;; test_tramp_url.el ends here

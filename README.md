@@ -27,18 +27,35 @@ tramp://ssh/mwolson@zbook26/home/mwolson/dotfiles?kind=dir
 tramp://ssh/mwolson@zbook26/home/mwolson/dotfiles/README.md?kind=file&line=12&col=1
 ```
 
-## Emacs-side dispatch
+## Emacs configuration
 
-When `tramp-url-dispatch` or `my-tramp-url-dispatch` is defined in Emacs,
-`tramp-open` calls it with `(METHOD USER HOST PATH KIND LINE COLUMN)` instead of
-running the built-in fallback opener. This lets your Emacs config rewrite
-methods (for example mapping `"ssh"` to `"sshx"` globally or per host) or
-customize how files and directories open. Set `TRAMP_OPEN_DISPATCH_FN` to call
-a different Elisp function name.
+Install the bundled `tramp-url.el` package via `use-package :vc` (Emacs 29+):
+
+```elisp
+(use-package tramp-url
+  :vc (:url "https://github.com/mwolson/tramp-url-handler"
+       :main-file "tramp-url.el")
+  :defer t
+  :custom
+  ;; Optional: rewrite methods globally or per host (host matches take precedence)
+  (tramp-url-method-alist '(("ssh" . "rpc")
+                            ("esxi-lab" . "sshx"))))
+```
+
+`tramp-url-dispatch` is autoloaded, so `:defer t` adds no startup overhead.
+When `tramp-url-dispatch` is defined in Emacs, `tramp-open` calls it with
+`(METHOD USER HOST PATH KIND LINE COLUMN)` instead of running the built-in
+fallback opener. You can also customize `tramp-url-open-function` to change how
+files and directories open, or set `TRAMP_OPEN_DISPATCH_FN` to call a different
+Elisp function name.
 
 ## Install
 
 Requires Python 3.10+ and `emacsclient`.
+
+If you installed the package with `use-package :vc`, you can register the OS
+scheme handler directly from Emacs with `M-x tramp-url-install-os-handler`, or
+install from a standalone checkout:
 
 ```bash
 git clone git@github.com:mwolson/tramp-url-handler.git ~/devel/projects/tramp-url-handler
@@ -57,6 +74,7 @@ What `scripts/install` sets up:
 
 ```bash
 python3 -m unittest discover -s test
+emacs -batch -L . -l test/test_tramp_url.el -f ert-run-tests-batch-and-exit
 ```
 
 Dry-run or inspect the resolved TRAMP path without launching Emacs:
@@ -112,8 +130,9 @@ Environment variables read by `bin/tramp-open`:
 - `TRAMP_OPEN_EMACSCLIENT`: explicit path to `emacsclient` (defaults to `PATH`,
   then `/opt/homebrew/bin/emacsclient`, `/usr/local/bin/emacsclient`,
   `/usr/bin/emacsclient`).
-- `TRAMP_OPEN_METHOD`: override the TRAMP method from the URL (`sshx`, `ssh`,
-  `scp`, or `scpx`).
+- `TRAMP_OPEN_METHOD`: override the TRAMP method from the URL (`rpc`, `ssh`,
+  `sshx`, `scp`, or `scpx`).
+- `TRAMP_OPEN_DISPATCH_FN`: override the Emacs dispatch function symbol name.
 - `TRAMP_OPEN_RESOLVE_SSH_ALIAS`: set to `0` to keep `.local` hostnames as-is
   instead of matching `~/.ssh/config` aliases.
 
