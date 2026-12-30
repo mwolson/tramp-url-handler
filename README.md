@@ -113,7 +113,7 @@ open 'tramp://ssh/mwolson@zbook26/home/mwolson/dotfiles?kind=dir'
 
 Opening a remote thread in Emacs Client from T3 Code requires teaching T3 Code
 about the `emacsclient` editor and `tramp://` remote URL shape (see
-[mwolson/t3code#193](https://github.com/mwolson/t3code/pull/193)):
+[#193 open-in-emacs-client](https://github.com/mwolson/t3code/pull/193)):
 
 1. Add `remoteScheme: "tramp"` to the `emacsclient` editor entry in
    `packages/contracts/src/editor.ts` and format remote URLs in
