@@ -66,20 +66,46 @@ Both options can be configured via `use-package`'s `:custom`, `setopt`, or
 
 ## Install
 
-Requires Python 3.10+ and `emacsclient`.
+Requires `emacsclient` (no Python runtime needed).
 
-If you installed the package with `use-package :vc`, you can register the OS
-scheme handler directly from Emacs with `M-x tramp-url-install-os-handler`, or
-install from a standalone checkout:
+### Prebuilt binary via `mise` (recommended)
+
+Prebuilt release archives are published for Linux (`x86_64`, `x86_64-musl`,
+`aarch64`) and macOS (`aarch64`):
+
+```bash
+mise use -g github:mwolson/tramp-url-handler
+tramp-open --install-handler
+```
+
+Or in `mise.toml`:
+
+```toml
+"github:mwolson/tramp-url-handler" = { version = "latest", rename_exe = "tramp-open", os = ["linux", "macos/arm64"] }
+```
+
+### Build from source
+
+Requires Rust (`cargo`):
+
+```bash
+cargo install --git https://github.com/mwolson/tramp-url-handler
+tramp-open --install-handler
+```
+
+Or from a local checkout (or via `M-x tramp-url-install-os-handler` after
+installing `tramp-url.el` with `use-package :vc`):
 
 ```bash
 git clone git@github.com:mwolson/tramp-url-handler.git ~/devel/projects/tramp-url-handler
 ~/devel/projects/tramp-url-handler/scripts/install
 ```
 
-What `scripts/install` sets up:
+What `tramp-open --install-handler` sets up:
 
-- Symlinks `bin/tramp-open` to `~/.local/bin/tramp-open`.
+- Links `~/.local/bin/tramp-open` to the installed binary (preferring mise's
+  `latest` symlink when installed via mise so upgrades stay live with zero shim
+  overhead).
 - **Linux:** installs `~/.local/share/applications/tramp-handler.desktop` and
   registers it for `x-scheme-handler/tramp` via `xdg-mime`.
 - **macOS:** creates `~/Applications/TRAMP URL Handler.app` with
@@ -88,8 +114,10 @@ What `scripts/install` sets up:
 ## Testing
 
 ```bash
-python3 -m unittest discover -s test
-emacs -batch -L . -l test/test_tramp_url.el -f ert-run-tests-batch-and-exit
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+emacs -Q --batch -L . -l test/test_tramp_url.el -f ert-run-tests-batch-and-exit
 ```
 
 Dry-run or inspect the resolved TRAMP path without launching Emacs:
@@ -140,7 +168,7 @@ TRAMP in your local Emacs Client frame.
 
 ## Configuration
 
-Environment variables read by `bin/tramp-open`:
+Environment variables read by `tramp-open`:
 
 - `TRAMP_OPEN_EMACSCLIENT`: explicit path to `emacsclient` (defaults to `PATH`,
   then `/opt/homebrew/bin/emacsclient`, `/usr/local/bin/emacsclient`,

@@ -114,25 +114,32 @@ Optional KIND is \"file\" or \"dir\", and LINE/COLUMN are 1-based integers."
 
 ;;;###autoload
 (defun tramp-url-install-os-handler ()
-  "Register the OS-level `tramp://' URL scheme handler via `scripts/install'."
+  "Register the OS-level `tramp://' URL scheme handler.
+Prefers an installed `tramp-open' binary on `exec-path' (running
+`tramp-open --install-handler'), falling back to building from source
+via `scripts/install' in the installed package directory."
   (interactive)
-  (let* ((lib (or (locate-library "tramp-url")
-                  (user-error "Cannot locate `tramp-url' library directory")))
-         (script (expand-file-name "scripts/install" (file-name-directory lib))))
-    (unless (file-executable-p script)
-      (user-error "Installer script not found or not executable: %s" script))
-    (let* ((buf (get-buffer-create "*tramp-url-install*"))
-           (status (with-current-buffer buf
-                     (erase-buffer)
-                     (call-process script nil t t)))
-           (output (string-trim (with-current-buffer buf (buffer-string)))))
-      (if (zerop status)
-          (message "%s"
-                   (if (string-empty-p output)
-                       "tramp-url: OS handler already up to date"
-                     (format "tramp-url: %s" output)))
-        (display-buffer buf)
-        (user-error "tramp-url: installer exited with status %d" status)))))
+  (let* ((bin (executable-find "tramp-open"))
+         (cmd (if bin
+                  (list bin "--install-handler")
+                (let* ((lib (or (locate-library "tramp-url")
+                                (user-error "Cannot locate `tramp-url' library directory")))
+                       (script (expand-file-name "scripts/install" (file-name-directory lib))))
+                  (unless (file-executable-p script)
+                    (user-error "Neither `tramp-open' nor executable %s found" script))
+                  (list script))))
+         (buf (get-buffer-create "*tramp-url-install*"))
+         (status (with-current-buffer buf
+                   (erase-buffer)
+                   (apply #'call-process (car cmd) nil t t (cdr cmd))))
+         (output (string-trim (with-current-buffer buf (buffer-string)))))
+    (if (zerop status)
+        (message "%s"
+                 (if (string-empty-p output)
+                     "tramp-url: OS handler already up to date"
+                   (format "tramp-url: %s" output)))
+      (display-buffer buf)
+      (user-error "tramp-url: installer exited with status %d" status))))
 
 (provide 'tramp-url)
 
